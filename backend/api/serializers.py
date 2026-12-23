@@ -1,6 +1,8 @@
 from rest_framework import serializers
-from .models import Crop, SoilType, WaterCalculation
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from django.contrib.auth.models import User
+from django.db.models import Q
+from .models import Crop, SoilType, WaterCalculation
 
 class CropSerializer(serializers.ModelSerializer):
     class Meta:
@@ -31,32 +33,72 @@ class WaterCalculationSerializer(serializers.ModelSerializer):
         # because django will calculate them 
         read_only_fields = ['user', 'total_water_liters', 'created_at'] 
 
+class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
+    """Allow authentication using either username or email (case-insensitive)."""
+
+    def validate(self, attrs):
+        identifier = attrs.get(self.username_field, '').strip()
+        if identifier:
+            user = User.objects.filter(
+                Q(username__iexact=identifier) | Q(email__iexact=identifier)
+            ).first()
+            if user:
+                attrs[self.username_field] = user.username
+        data = super().validate(attrs)
+        data['user'] = {
+            'id': self.user.id,
+            'username': self.user.username,
+            'email': self.user.email,
+            'full_name': f"{self.user.first_name} {self.user.last_name}".strip() or self.user.username,
+        }
+        return data
+
+
 class UserSerializer(serializers.ModelSerializer):
-    # This line was missing! We MUST define the custom field here so Django knows it's allowed
-    full_name = serializers.CharField(write_only=True, required=False)
+    full_name = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    username = serializers.CharField(required=False, allow_blank=True)
 
     class Meta:
         model = User
-        # Changed 'fullname' to 'full_name' to match our variable
-        fields = ['username', 'full_name', 'password']
-        extra_kwargs = {'password':{'write_only':True}}
+        fields = ['username', 'email', 'full_name', 'password']
+        extra_kwargs = {
+            'password': {'write_only': True, 'min_length': 8},
+        }
+
+    def validate(self, attrs):
+        email = (attrs.get('email') or '').strip().lower()
+        username = (attrs.get('username') or '').strip()
+
+        if not email and not username:
+            raise serializers.ValidationError({'email': 'Email address or username is required.'})
+
+        if email and User.objects.filter(email__iexact=email).exists():
+            raise serializers.ValidationError({'email': 'An account with this email already exists.'})
+
+        if not username:
+            username = email
+
+        if User.objects.filter(username__iexact=username).exists():
+            raise serializers.ValidationError({'username': 'An account with this username already exists.'})
+
+        attrs['email'] = email
+        attrs['username'] = username
+        return attrs
 
     def create(self, validated_data):
-        
-        # 1 grab the full name from react (if it exists)
         full_name = validated_data.pop('full_name', '')
-
-        # 2 split it by the space into a list
+        email = validated_data.pop('email', '')
         name_parts = full_name.strip().split(' ') if full_name.strip() else []
         first_name = name_parts[0] if len(name_parts) >= 1 else ''
         last_name = " ".join(name_parts[1:]) if len(name_parts) > 1 else ''
 
-        # 3 create the user with the properly split names
         user = User.objects.create_user(
-            username = validated_data['username'],
-            password = validated_data['password'],
-            first_name = first_name,
-            last_name = last_name
+            username=validated_data['username'],
+            email=email,
+            password=validated_data['password'],
+            first_name=first_name,
+            last_name=last_name,
         )
         return user
 

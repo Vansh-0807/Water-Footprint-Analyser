@@ -18,10 +18,8 @@ from django.contrib import admin
 from django.urls import path, include
 from django.http import JsonResponse
 
-from rest_framework_simplejwt.views import (
-    TokenObtainPairView,
-    TokenRefreshView
-)
+from rest_framework_simplejwt.views import TokenRefreshView
+from api.views import EmailOrUsernameTokenObtainPairView
 
 def health_check(request):
     return JsonResponse({"status": "ok", "service": "water-footprint-analyser"})
@@ -32,8 +30,8 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('api.urls')),
 
-    # the login url: react sends username & password here, get a token back
-    path('api/token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
+    # the login url: react sends username/email & password here, get a token back
+    path('api/token/', EmailOrUsernameTokenObtainPairView.as_view(), name='token_obtain_pair'),
 
     # the refersh url: token expire for security. this url gives react a fresh one
     path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh')

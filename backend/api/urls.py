@@ -1,6 +1,6 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from .views import CropViewSet, SoilTypeViewSet, WaterCalculationViewSet, UserCreateView, SoilTypeViewSet, ChatbotView
+from .views import CropViewSet, SoilTypeViewSet, WaterCalculationViewSet, UserCreateView, SoilTypeViewSet, ChatbotView, WeatherView
 
 # creating a router and register our viewsets with it
 router = DefaultRouter()
@@ -15,5 +15,6 @@ urlpatterns = [
     path('health/', lambda req: JsonResponse({"status": "ok"}), name='api-health'),
     path('', include(router.urls)),
     path('register/', UserCreateView.as_view(), name='register'),
-    path('chat/', ChatbotView.as_view(), name='chatbot-query')
+    path('chat/', ChatbotView.as_view(), name='chatbot-query'),
+    path('weather/', WeatherView.as_view(), name='weather'),
 ]
