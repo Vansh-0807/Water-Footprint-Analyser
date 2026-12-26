@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { MessageSquare, X, Send, Bot, User, Paperclip, FileText, Image as ImageIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { sendChatMessage } from '../services/api';
 
 function Chatbot() {
   const [isOpen, setIsOpen] = useState(false);
@@ -84,20 +85,11 @@ function Chatbot() {
 
     // 4. Send to Backend
     try {
-      const response = await fetch((import.meta.env.VITE_API_URL || 'http://localhost:8000') + '/api/chat/', {
-        method: 'POST',
-        body: formData, // Notice we don't set Content-Type; the browser handles the multipart boundary automatically
-      });
-      
-      const data = await response.json();
-      
-      if (response.ok) {
-        setChatHistory((prev) => [...prev, { id: Date.now() + 1, type: 'bot', text: data.reply }]);
-      } else {
-        toast.error("AI Error: " + data.error);
-      }
+      const data = await sendChatMessage(userText, attachment || undefined);
+      setChatHistory((prev) => [...prev, { id: Date.now() + 1, type: 'bot', text: data.reply }]);
     } catch (err) {
-      toast.error('Failed to connect to AI server.');
+      const errorMessage = err instanceof Error ? err.message : 'Failed to connect to AI server';
+      toast.error(errorMessage);
     } finally {
       setIsTyping(false);
     }

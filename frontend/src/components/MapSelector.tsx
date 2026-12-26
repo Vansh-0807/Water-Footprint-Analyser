@@ -14,8 +14,10 @@ L.Icon.Default.mergeOptions({
 });
 
 interface MapSelectorProps {
-  onSelect: (lat: number, lon: number) => void;
+  onSelect: (lat: number, lon: number, name: string) => void;
   onClose: () => void;
+  initialLat?: number;
+  initialLon?: number;
 }
 
 function LocationMarker({ position, setPosition }: { position: L.LatLng | null, setPosition: (pos: L.LatLng) => void }) {
@@ -49,7 +51,7 @@ export default function MapSelector({ onSelect, onClose }: MapSelectorProps) {
 
   const handleConfirm = () => {
     if (position) {
-      onSelect(position.lat, position.lng);
+      onSelect(position.lat, position.lng, position.lat + ', ' + position.lng);
     }
   };
 
