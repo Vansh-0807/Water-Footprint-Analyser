@@ -1,9 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { MessageSquare, X, Send, Bot, User, Paperclip, FileText, Image as ImageIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { sendChatMessage } from '../services/api';
+import { sendChatMessage, type FarmChatContext } from '../services/api';
 
-function Chatbot() {
+interface ChatbotProps {
+  farmContext?: FarmChatContext;
+}
+
+function Chatbot({ farmContext }: ChatbotProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [isTyping, setIsTyping] = useState(false);
@@ -85,7 +89,7 @@ function Chatbot() {
 
     // 4. Send to Backend
     try {
-      const data = await sendChatMessage(userText, attachment || undefined);
+      const data = await sendChatMessage(userText, attachment || undefined, farmContext);
       setChatHistory((prev) => [...prev, { id: Date.now() + 1, type: 'bot', text: data.reply }]);
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to connect to AI server';

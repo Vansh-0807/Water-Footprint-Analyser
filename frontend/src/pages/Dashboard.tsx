@@ -45,6 +45,7 @@ import {
   type SoilType,
   type WeatherData,
   type CalculationResult,
+  type FarmChatContext,
 } from '../services/api';
 import type { NavSection } from '../App';
 
@@ -52,6 +53,7 @@ interface DashboardProps {
   isDarkMode?: boolean;
   activeSection?: NavSection;
   onSelectSection?: (section: NavSection) => void;
+  onContextChange?: (context: FarmChatContext) => void;
 }
 
 type AreaUnit = 'hectares' | 'acres' | 'sqm';
@@ -151,6 +153,7 @@ function getSoilMeta(soil: SoilType | null) {
 export default function Dashboard({
   activeSection = 'dashboard',
   onSelectSection,
+  onContextChange,
 }: DashboardProps) {
   const [crops, setCrops] = useState<Crop[]>(FALLBACK_CROPS);
   const [soils, setSoils] = useState<SoilType[]>(FALLBACK_SOILS);
@@ -174,6 +177,12 @@ export default function Dashboard({
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [irrigationMethod, setIrrigationMethod] = useState<IrrigationMethod>('drip');
 
+  // Committed state used by KPIs, charts, matrix, and heatmap (only updates on "Calculate Water Footprint")
+  const [appliedCrop, setAppliedCrop] = useState<Crop>(FALLBACK_CROPS[0]);
+  const [appliedSoil, setAppliedSoil] = useState<SoilType>(FALLBACK_SOILS[3]);
+  const [appliedAreaHa, setAppliedAreaHa] = useState<number>(12.5);
+  const [appliedIrrigation, setAppliedIrrigation] = useState<IrrigationMethod>('drip');
+
   // Load master data (crops & soils) from Django backend
   useEffect(() => {
     let mounted = true;
@@ -185,6 +194,7 @@ export default function Dashboard({
           setCrops(cropsData);
           const rice = cropsData.find((c) => c.name.toLowerCase().includes('rice')) || cropsData[0];
           setSelectedCrop(rice);
+          setAppliedCrop(rice);
         }
         if (soilsData.length > 0) {
           setSoils(soilsData);
@@ -193,6 +203,7 @@ export default function Dashboard({
             soilsData.find((s) => s.name.toLowerCase().includes('loam')) ||
             soilsData[0];
           setSelectedSoil(clay);
+          setAppliedSoil(clay);
         }
       } catch {
         // Keep fallback data silently if backend is still waking up
@@ -273,15 +284,25 @@ export default function Dashboard({
     }
   };
 
-  // Core agronomic metrics (computed dynamically from selected crop, soil, area & irrigation)
+  // Draft helper metadata for input form hints
+  const draftCropMeta = useMemo(() => getCropMeta(selectedCrop), [selectedCrop]);
+  const draftSoilMeta = useMemo(() => getSoilMeta(selectedSoil), [selectedSoil]);
+
+  const hasPendingChanges =
+    selectedCrop?.id !== appliedCrop?.id ||
+    selectedSoil?.id !== appliedSoil?.id ||
+    areaInHectares !== appliedAreaHa ||
+    irrigationMethod !== appliedIrrigation;
+
+  // Core agronomic metrics (computed from committed state after clicking Calculate)
   const metrics = useMemo(() => {
-    const cropMeta = getCropMeta(selectedCrop);
-    const soilMeta = getSoilMeta(selectedSoil);
+    const cropMeta = getCropMeta(appliedCrop);
+    const soilMeta = getSoilMeta(appliedSoil);
     const irrigationFactor =
-      irrigationMethod === 'drip' ? 1.0 : irrigationMethod === 'sprinkler' ? 1.08 : 1.18;
+      appliedIrrigation === 'drip' ? 1.0 : appliedIrrigation === 'sprinkler' ? 1.08 : 1.18;
 
     const perHaM3 = Math.round(cropMeta.baseM3PerHa * soilMeta.multiplier * irrigationFactor);
-    const totalM3 = Math.round(perHaM3 * areaInHectares);
+    const totalM3 = Math.round(perHaM3 * appliedAreaHa);
 
     // Blue / Green / Grey split (54% Blue, 36% Green, 10% Grey)
     const blueM3 = Math.round(totalM3 * 0.54);
@@ -292,7 +313,7 @@ export default function Dashboard({
     const retentionStatus =
       retentionPct >= 75 ? 'Optimal' : retentionPct >= 58 ? 'Moderate' : 'Low';
 
-    const estYieldTons = Number((cropMeta.yieldTonPerHa * areaInHectares).toFixed(1));
+    const estYieldTons = Number((cropMeta.yieldTonPerHa * appliedAreaHa).toFixed(1));
     const efficiencyKgPerM3 =
       totalM3 > 0 ? Number(((estYieldTons * 1000) / totalM3).toFixed(2)) : 0;
 
@@ -314,7 +335,33 @@ export default function Dashboard({
       efficiencyKgPerM3,
       regionalAvgDelta,
     };
-  }, [selectedCrop, selectedSoil, areaInHectares, irrigationMethod]);
+  }, [appliedCrop, appliedSoil, appliedAreaHa, appliedIrrigation]);
+
+  // Keep Chatbot synced with the active dashboard farm selection & calculated metrics
+  useEffect(() => {
+    onContextChange?.({
+      crop: appliedCrop.name,
+      soil: appliedSoil.name,
+      area_ha: appliedAreaHa,
+      per_ha_m3: metrics.perHaM3,
+      total_water_m3: metrics.totalM3,
+      location: location.name,
+      temperature: weather?.temperature,
+      humidity: weather?.humidity,
+      precipitation: weather?.precipitation,
+    });
+  }, [
+    appliedCrop.name,
+    appliedSoil.name,
+    appliedAreaHa,
+    metrics.perHaM3,
+    metrics.totalM3,
+    location.name,
+    weather?.temperature,
+    weather?.humidity,
+    weather?.precipitation,
+    onContextChange,
+  ]);
 
   // Growth stage curve data (m³/ha/day)
   const growthStageData = useMemo(() => {
@@ -330,13 +377,13 @@ export default function Dashboard({
     ];
   }, [metrics.perHaM3]);
 
-  // Bar chart data: Water footprint by Soil Type for selected crop
+  // Bar chart data: Water footprint by Soil Type for calculated crop
   const soilComparisonData = useMemo(() => {
-    const cropMeta = getCropMeta(selectedCrop);
+    const cropMeta = getCropMeta(appliedCrop);
     return soils.map((soil) => {
       const sMeta = getSoilMeta(soil);
       const value = Math.round(cropMeta.baseM3PerHa * sMeta.multiplier);
-      const isSelected = selectedSoil?.id === soil.id;
+      const isSelected = appliedSoil?.id === soil.id;
       return {
         id: soil.id,
         name: soil.name,
@@ -345,7 +392,7 @@ export default function Dashboard({
         isSelected,
       };
     });
-  }, [soils, selectedCrop, selectedSoil]);
+  }, [soils, appliedCrop, appliedSoil]);
 
   // Comparison Matrix table rows
   const comparisonMatrixRows = useMemo(() => {
@@ -354,11 +401,11 @@ export default function Dashboard({
       const cMeta = getCropMeta(crop);
       const soilForRow =
         idx === 0
-          ? selectedSoil
-          : soils[idx % soils.length] || selectedSoil;
+          ? appliedSoil
+          : soils[idx % soils.length] || appliedSoil;
       const sMeta = getSoilMeta(soilForRow);
       const perHa = Math.round(cMeta.baseM3PerHa * sMeta.multiplier);
-      const totalNeeded = Math.round(perHa * areaInHectares);
+      const totalNeeded = Math.round(perHa * appliedAreaHa);
       const risk: CropMeta['risk'] =
         perHa >= 13000 ? 'High Risk' : perHa >= 6400 && perHa < 9000 ? 'Moderate' : cMeta.risk;
       return {
@@ -369,7 +416,7 @@ export default function Dashboard({
         risk,
       };
     });
-  }, [crops, soils, selectedSoil, areaInHectares]);
+  }, [crops, soils, appliedSoil, appliedAreaHa]);
 
   // Detect browser geolocation
   const handleDetectLocation = () => {
@@ -413,6 +460,13 @@ export default function Dashboard({
       toast.error('Please enter a valid crop, soil type, and land area.');
       return;
     }
+
+    // Commit form inputs to dashboard analytics
+    setAppliedCrop(selectedCrop);
+    setAppliedSoil(selectedSoil);
+    setAppliedAreaHa(areaInHectares);
+    setAppliedIrrigation(irrigationMethod);
+
     setLoading(true);
     try {
       const saved = await createCalculation({
@@ -426,7 +480,7 @@ export default function Dashboard({
       toast.success('Water footprint calculated & saved!');
       loadHistory();
     } catch {
-      toast.success('Live water footprint updated!');
+      toast.success('Water footprint calculated!');
     } finally {
       setLoading(false);
     }
@@ -724,7 +778,7 @@ export default function Dashboard({
               ))}
             </select>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Selected: {metrics.cropMeta.scientific} • {metrics.cropMeta.requirementLabel}
+              Selected: {draftCropMeta.scientific} • {draftCropMeta.requirementLabel}
             </p>
           </div>
 
@@ -749,7 +803,7 @@ export default function Dashboard({
               ))}
             </select>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Selected: {metrics.soilMeta.capacityLabel}
+              Selected: {draftSoilMeta.capacityLabel}
             </p>
           </div>
 
@@ -874,36 +928,43 @@ export default function Dashboard({
           </div>
 
           {/* Calculate CTA */}
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-2.5 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60 shadow-lg shadow-emerald-500/15"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Calculating...
-              </>
-            ) : (
-              <>
-                <Calculator className="w-4 h-4" />
-                Calculate Water Footprint
-              </>
+          <div className="space-y-1.5">
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-2.5 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60 shadow-lg shadow-emerald-500/15"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Calculating...
+                </>
+              ) : (
+                <>
+                  <Calculator className="w-4 h-4" />
+                  Calculate Water Footprint
+                </>
+              )}
+            </button>
+            {hasPendingChanges && (
+              <p className="text-[11px] text-amber-500 dark:text-amber-400 text-center">
+                Inputs changed — click Calculate Water Footprint to update results
+              </p>
             )}
-          </button>
+          </div>
 
           {/* Live Summary Box */}
           <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0b111a] border border-slate-200 dark:border-slate-800 space-y-1">
             <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-              Live Summary:
+              Calculation Summary:
             </p>
             <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              {selectedCrop.name} requires ~{metrics.perHaM3.toLocaleString()} m³/ha in{' '}
-              {selectedSoil.name} soil. Estimated total water needed:{' '}
+              {appliedCrop.name} requires ~{metrics.perHaM3.toLocaleString()} m³/ha in{' '}
+              {appliedSoil.name} soil. Total water needed:{' '}
               <span className="font-semibold text-slate-900 dark:text-slate-200">
                 {metrics.totalM3.toLocaleString()} m³
               </span>{' '}
-              across {areaInHectares} ha.
+              across {appliedAreaHa} ha.
             </p>
           </div>
         </form>
@@ -928,7 +989,7 @@ export default function Dashboard({
               <div className="mt-3">
                 <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
                   {metrics.regionalAvgDelta <= 0
-                    ? `${metrics.regionalAvgDelta}% vs regional avg (${selectedSoil.name})`
+                    ? `${metrics.regionalAvgDelta}% vs regional avg (${appliedSoil.name})`
                     : `+${metrics.regionalAvgDelta}% vs regional avg`}
                 </span>
               </div>
@@ -1006,7 +1067,7 @@ export default function Dashboard({
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
-                  {selectedSoil.name}: {metrics.soilMeta.capacityLabel}
+                  {appliedSoil.name}: {metrics.soilMeta.capacityLabel}
                 </p>
               </div>
 
@@ -1147,11 +1208,11 @@ export default function Dashboard({
             <div className={`${cardClass} p-4 sm:p-5`}>
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Water Footprint by Soil Type for {selectedCrop.name.split(' ')[0]} (m³/ha)
+                  Water Footprint by Soil Type for {appliedCrop.name.split(' ')[0]} (m³/ha)
                 </h3>
                 <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  {selectedSoil.name}
+                  {appliedSoil.name}
                 </span>
               </div>
 
@@ -1210,7 +1271,7 @@ export default function Dashboard({
             {/* Left Bottom: Crop Water Footprint Comparison Matrix */}
             <div id="comparison-matrix-card" className={`${cardClass} p-4 sm:p-5`}>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-3">
-                Crop Water Footprint Comparison Matrix ({areaInHectares} ha)
+                Crop Water Footprint Comparison Matrix ({appliedAreaHa} ha)
               </h3>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs sm:text-[13px]">
@@ -1273,7 +1334,7 @@ export default function Dashboard({
             <div className={`${cardClass} p-4 sm:p-5 flex flex-col`}>
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Field Water Footprint &amp; Soil Moisture Heatmap ({areaInHectares} ha)
+                  Field Water Footprint &amp; Soil Moisture Heatmap ({appliedAreaHa} ha)
                 </h3>
                 <button
                   type="button"

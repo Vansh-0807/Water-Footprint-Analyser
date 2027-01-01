@@ -139,17 +139,36 @@ export async function deleteCalculation(id: number): Promise<void> {
 }
 
 // Chat
+export interface FarmChatContext {
+  crop?: string;
+  soil?: string;
+  area_ha?: number;
+  per_ha_m3?: number;
+  total_water_m3?: number;
+  location?: string;
+  temperature?: number;
+  humidity?: number;
+  precipitation?: number;
+}
+
 export interface ChatMessage {
   reply: string;
 }
 
-export async function sendChatMessage(message: string, media?: File): Promise<ChatMessage> {
+export async function sendChatMessage(
+  message: string,
+  media?: File,
+  context?: FarmChatContext
+): Promise<ChatMessage> {
   const token = sessionStorage.getItem('access_token') || localStorage.getItem('access_token');
 
   const formData = new FormData();
   formData.append('message', message);
   if (media) {
     formData.append('media', media);
+  }
+  if (context) {
+    formData.append('context', JSON.stringify(context));
   }
 
   const headers: HeadersInit = {};

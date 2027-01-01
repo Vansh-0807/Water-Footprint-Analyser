@@ -6,6 +6,7 @@ import Dashboard from './pages/Dashboard';
 import AuthPage from './pages/AuthPage';
 import ThemeToggle from './components/ThemeToggle';
 import Chatbot from './components/Chatbot';
+import type { FarmChatContext } from './services/api';
 import { useTranslation } from 'react-i18next';
 
 export type NavSection =
@@ -32,6 +33,7 @@ function App() {
   );
   const [isDarkMode, setIsDarkMode] = useState(true);
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
+  const [farmContext, setFarmContext] = useState<FarmChatContext>({});
 
   useEffect(() => {
     if (isDarkMode) {
@@ -189,6 +191,7 @@ function App() {
                 isDarkMode={isDarkMode}
                 activeSection={activeSection}
                 onSelectSection={setActiveSection}
+                onContextChange={setFarmContext}
               />
             }
           />
@@ -197,7 +200,7 @@ function App() {
       </main>
 
       {/* Global Chatbot */}
-      <Chatbot />
+      <Chatbot farmContext={farmContext} />
     </div>
   );
 }
