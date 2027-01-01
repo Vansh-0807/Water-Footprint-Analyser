@@ -1,3 +1,4 @@
+import json
 import pandas as pd
 from rest_framework import viewsets, generics
 from rest_framework.response import Response
@@ -75,14 +76,23 @@ class ChatbotView(APIView):
     parser_classes = (MultiPartParser, FormParser)
 
     def post(self, request, *args, **kwargs):
-        # extract both the text and the uploaded image from the React's FormData
-        user_query= request.data.get('message', '')
-        media_file = request.FILES.get('media') #this grabs the image!
+        # extract text, uploaded media, and optional live dashboard context from FormData
+        user_query = request.data.get('message', '')
+        media_file = request.FILES.get('media')
+        raw_context = request.data.get('context')
+
+        farm_context = None
+        if raw_context:
+            try:
+                farm_context = json.loads(raw_context)
+            except json.JSONDecodeError:
+                farm_context = None
+
         if not user_query and not media_file:
             return Response({"error": "No message or file provided"}, status=400)
 
-        #Ask the AI!, passing both the text and the picture.
-        ai_response = ask_chatbot(user_query, media_file)
+        # Ask the AI!, passing text, picture, and active farm context
+        ai_response = ask_chatbot(user_query, media_file, farm_context=farm_context)
         return Response({"reply": ai_response}, status=200)
 
 

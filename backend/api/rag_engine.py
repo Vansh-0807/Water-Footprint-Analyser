@@ -50,7 +50,7 @@ def process_dataset(file_path):
         return False, str(e)
 
 @retry(stop=stop_after_attempt(4), wait=wait_exponential(multiplier=2, min=2, max=10))
-def ask_chatbot(user_query, media_file=None):
+def ask_chatbot(user_query, media_file=None, farm_context = None):
     """
     Searches the Vector DB for text context, and dynamically
     constructs a multimodel prompt so Gemini can see images
@@ -67,6 +67,22 @@ def ask_chatbot(user_query, media_file=None):
         context = '\n'.join([doc.page_content for doc in docs])
 
         # 3. Build the system prompt with the database context
+        context_block = ""
+        if farm_context:
+            context_block = (
+                f"\n### User's Current Farm Selection (Active Dashboard State):\n"
+                f"- Crop: {farm_context.get('crop', 'Not selected')}\n"
+                f"- Soil Type: {farm_context.get('soil', 'Not selected')}\n"
+                f"- Land Area: {farm_context.get('area_ha', 'N/A')} ha\n"
+                f"- Estimated Water Requirement: {farm_context.get('per_ha_m3', 'N/A')} m³/ha "
+                f"(Total: {farm_context.get('total_water_m3', 'N/A')} m³)\n"
+                f"- Location: {farm_context.get('location', 'Unknown')}\n"
+                f"- Weather: {farm_context.get('temperature', 'N/A')}°C, "
+                f"{farm_context.get('humidity', 'N/A')}% humidity, "
+                f"{farm_context.get('precipitation', 'N/A')} mm rain\n"
+                f"When the user asks about their 'current crop', 'current soil', 'current field', or 'how much water is required', answer directly using the values above.\n"
+            )
+
         system_text = (
             "You are an expert agricultural assistant for the Water Footprint Analyser app. \n"
             "You have two main jobs:\n"
@@ -78,6 +94,7 @@ def ask_chatbot(user_query, media_file=None):
             "- Step 3: Enter your Land Area and choose the unit (hectares or square meters).\n"
             "- Step 4: Click 'Calculate Water Footprint' to view your total/daily water needs, irrigation efficiency, and a detailed chart (Uptake, Evaporation, Runoff).\n\n"
             "Keep your response concise and friendly. If answering about crops, rely on the context provided. If answering about the app, use the manual above.\n\n"
+            f"{context_block}\n"
             f"Context:\n{context}"
         )
         
